@@ -11,9 +11,12 @@ class Settings(BaseSettings):
     ENVIRONMENT: str = "development"
     PORT: int = 8000
     HOST: str = "127.0.0.1"
-    CORS_ORIGINS: str = "http://localhost:5173,http://localhost:3000,http://127.0.0.1:5173"
+    CORS_ORIGINS: str = (
+        "http://localhost:5173,http://127.0.0.1:5173,"
+        "http://localhost:3000,http://127.0.0.1:3000,http://localhost"
+    )
 
-    # Database: defaults to SQLite async for seamless local testing, supports PostgreSQL
+    # Database: defaults to SQLite for seamless local testing, supports PostgreSQL
     DATABASE_URL: str = Field(
         default="sqlite:///./agentchain.db",
         description="SQLAlchemy database connection string",
@@ -28,7 +31,7 @@ class Settings(BaseSettings):
     RATE_LIMIT_PER_MINUTE: int = 120
 
     # AI Agent / LLM Configuration
-    LLM_PROVIDER: str = "gemini"  # "gemini", "openai", or "mock"
+    LLM_PROVIDER: str = "mock"  # "gemini", "openai", or "mock"
     LLM_API_KEY: str = os.getenv("LLM_API_KEY", "")
     LLM_MODEL: str = "gemini-1.5-flash"
     MAX_TOKENS: int = 2048
@@ -44,7 +47,7 @@ class Settings(BaseSettings):
     DEPLOYER_PRIVATE_KEY: str = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
 
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=(".env", "../../.env"),
         env_file_encoding="utf-8",
         extra="ignore",
     )

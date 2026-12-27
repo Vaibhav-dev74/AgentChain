@@ -39,7 +39,7 @@ export const AnalyticsView: React.FC<AnalyticsProps> = ({ analytics }) => {
     {
       label: 'Successful Executions',
       value: successfulExec,
-      subtext: `${analytics?.total_gas_used || '241,890 gas'} consumed`,
+      subtext: `${analytics?.total_gas_used || '0 gas'} consumed`,
       icon: Fuel,
       color: 'text-emerald-400',
     },
@@ -141,7 +141,7 @@ export const AnalyticsView: React.FC<AnalyticsProps> = ({ analytics }) => {
             <div className="p-3 rounded-xl bg-slate-900/60 border border-slate-800 space-y-1">
               <div className="flex justify-between text-slate-400">
                 <span>Total Gas Consumed</span>
-                <span className="font-mono text-cyan-400 font-semibold">{analytics?.total_gas_used || '241,890 gas'}</span>
+                <span className="font-mono text-cyan-400 font-semibold">{analytics?.total_gas_used || '0 gas'}</span>
               </div>
             </div>
           </div>

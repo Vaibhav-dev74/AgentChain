@@ -24,6 +24,7 @@ router = APIRouter(prefix="/explorer", tags=["Blockchain Explorer"])
 @router.get("/overview", response_model=ExplorerOverviewResponse)
 def get_explorer_overview(db: Session = Depends(get_db)):
     deployed = BlockchainService.get_deployed_contracts()
+    block_info = BlockchainService.get_latest_block_info()
 
     # Query recent transactions
     transactions = db.execute(
@@ -35,14 +36,25 @@ def get_explorer_overview(db: Session = Depends(get_db)):
         select(BlockchainEvent).order_by(desc(BlockchainEvent.created_at)).limit(15)
     ).scalars().all()
 
-    network_name = "Ethereum Sepolia" if settings.CHAIN_ID == 11155111 else "AgentChain Local EVM"
+    chain_id = block_info["chain_id"]
+    network_name = (
+        "Ethereum Sepolia"
+        if chain_id == 11155111
+        else "AgentChain Local EVM"
+        if block_info["connected"]
+        else "AgentChain Local EVM (Offline)"
+    )
+
+    latest_block = block_info["latest_block"]
+    if not block_info["connected"] and transactions:
+        latest_block = max(t.block_number for t in transactions)
 
     return ExplorerOverviewResponse(
-        chain_id=settings.CHAIN_ID,
+        chain_id=chain_id,
         network_name=network_name,
-        latest_block=1024,
+        latest_block=latest_block,
         contracts=[
-            ContractInfo(name=name, address=addr, chain_id=settings.CHAIN_ID, verified=True)
+            ContractInfo(name=name, address=addr, chain_id=chain_id, verified=True)
             for name, addr in deployed.items()
         ],
         recent_transactions=[

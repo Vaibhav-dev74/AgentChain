@@ -129,6 +129,24 @@ def connect_wallet(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    other_owner = db.execute(
+        select(User).where(User.wallet_address == data.wallet_address, User.id != current_user.id)
+    ).scalar_one_or_none()
+    if other_owner:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Wallet address is already linked to another account",
+        )
+
+    existing_wallet_row = db.execute(
+        select(Wallet).where(Wallet.address == data.wallet_address, Wallet.user_id != current_user.id)
+    ).scalar_one_or_none()
+    if existing_wallet_row:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Wallet address is already linked to another account",
+        )
+
     current_user.wallet_address = data.wallet_address
 
     wallet = db.execute(

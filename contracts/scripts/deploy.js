@@ -48,22 +48,19 @@ async function main() {
   await grantTx.wait();
   console.log("✓ Granted LEDGER_ROLE to ActionLedger");
 
-  // 6. Configure Initial Policy for REWARD_ISSUANCE
+  // 6. Configure Initial Policy for REWARD_ISSUANCE (matches backend max_amount = 50)
   const REWARD_ISSUANCE_OP = hre.ethers.keccak256(hre.ethers.toUtf8Bytes("REWARD_ISSUANCE"));
-  // 100 max tokens/ETH, 10 seconds cooldown, user approval required, target restricted = true
-  const maxAmount = hre.ethers.parseEther("100");
-  const cooldownSeconds = 10;
-  const policyTx = await policyManager.setPolicy(
+  const rewardPolicyTx = await policyManager.setPolicy(
     REWARD_ISSUANCE_OP,
-    maxAmount,
-    cooldownSeconds,
+    hre.ethers.parseEther("50"),
+    10, // cooldownSeconds
     true, // requireUserApproval
     true, // restrictTargets
     true, // isActive
     "Default policy for AI-initiated reward issuances"
   );
-  await policyTx.wait();
-  console.log("✓ Configured initial policy for REWARD_ISSUANCE");
+  await rewardPolicyTx.wait();
+  console.log("✓ Configured initial policy for REWARD_ISSUANCE (max 50 tokens)");
 
   // Whitelist RewardVault for REWARD_ISSUANCE
   const whitelistTx = await policyManager.setTargetWhitelist(
@@ -74,7 +71,21 @@ async function main() {
   await whitelistTx.wait();
   console.log("✓ Whitelisted RewardVault as valid target for REWARD_ISSUANCE");
 
-  // Register Deployer as initial test Agent for testing flow
+  // 7. Configure Initial Policy for TOKEN_TRANSFER (matches backend max_amount = 25)
+  const TOKEN_TRANSFER_OP = hre.ethers.keccak256(hre.ethers.toUtf8Bytes("TOKEN_TRANSFER"));
+  const transferPolicyTx = await policyManager.setPolicy(
+    TOKEN_TRANSFER_OP,
+    hre.ethers.parseEther("25"),
+    60, // cooldownSeconds
+    true, // requireUserApproval
+    false, // restrictTargets
+    true, // isActive
+    "Governance policy for token disbursements"
+  );
+  await transferPolicyTx.wait();
+  console.log("✓ Configured initial policy for TOKEN_TRANSFER (max 25 tokens)");
+
+  // 8. Register Deployer as initial Genesis Sentinel Agent for testing flow
   const AGENT_ROLE = await agentRegistry.AGENT_ROLE();
   const regTx = await agentRegistry.registerAgent(
     deployer.address,
@@ -108,4 +119,3 @@ main().catch((error) => {
   console.error("Deployment failed:", error);
   process.exitCode = 1;
 });
-

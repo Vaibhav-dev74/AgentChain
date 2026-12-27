@@ -7,7 +7,6 @@ import {
   Bot,
   Activity,
   ArrowRight,
-  TrendingUp,
   Cpu,
 } from 'lucide-react';
 
@@ -25,15 +24,17 @@ export const OverviewView: React.FC<OverviewProps> = ({
   onNavigateToApprovals,
 }) => {
   const pendingCount = proposals.filter((p) => p.status === 'PENDING_APPROVAL').length;
-  const executedCount = analytics?.successful_executions || 0;
-  const totalCount = analytics?.total_proposals || proposals.length;
-  const activeAgents = analytics?.active_agents_count || 1;
+  const executedCount = analytics?.successful_executions ?? 0;
+  const failedCount = analytics?.failed_executions ?? 0;
+  const totalCount = analytics?.total_proposals ?? proposals.length;
+  const activeAgents = analytics?.active_agents_count ?? 1;
+  const violatedCount = analytics?.policy_violations ?? 0;
 
   const statCards = [
     {
       label: 'Total Proposals',
       value: totalCount,
-      change: '+12% this week',
+      change: `${violatedCount} blocked by policy`,
       icon: FileText,
       color: 'text-indigo-400',
       bg: 'bg-indigo-500/10 border-indigo-500/20',
@@ -49,7 +50,7 @@ export const OverviewView: React.FC<OverviewProps> = ({
     {
       label: 'Executed On-Chain',
       value: executedCount,
-      change: '100% verified',
+      change: `${failedCount} failed executions`,
       icon: CheckCircle2,
       color: 'text-emerald-400',
       bg: 'bg-emerald-500/10 border-emerald-500/20',
@@ -57,7 +58,7 @@ export const OverviewView: React.FC<OverviewProps> = ({
     {
       label: 'Active AI Sentinels',
       value: activeAgents,
-      change: 'Registered on-chain',
+      change: 'Registered in AgentRegistry',
       icon: Bot,
       color: 'text-cyan-400',
       bg: 'bg-cyan-500/10 border-cyan-500/20',
@@ -191,7 +192,7 @@ export const OverviewView: React.FC<OverviewProps> = ({
 
             <div className="p-3 rounded-xl bg-slate-900/60 border border-slate-800">
               <span className="text-slate-400 block mb-1">On-Chain Policy Engine</span>
-              <span className="text-cyan-400 font-medium">PolicyManager.sol Active (Version 1)</span>
+              <span className="text-cyan-400 font-medium">PolicyManager.sol Active</span>
             </div>
 
             <div className="p-3 rounded-xl bg-slate-900/60 border border-slate-800">
@@ -209,4 +210,3 @@ export const OverviewView: React.FC<OverviewProps> = ({
     </div>
   );
 };
-

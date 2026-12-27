@@ -11,8 +11,11 @@ import {
   Flame,
   ArrowRight,
   Code2,
+  Copy,
+  Check,
 } from 'lucide-react';
 import { useWeb3 } from '../context/Web3Context';
+import { getBlockExplorerUrl } from '../lib/contracts';
 
 interface ProposalCardProps {
   proposal: any;
@@ -27,9 +30,12 @@ export const ProposalCard: React.FC<ProposalCardProps> = ({
   onReject,
   onExecute,
 }) => {
-  const { approveAndExecuteOnChain, isConnected } = useWeb3();
+  const { approveAndExecuteOnChain, isConnected, chainId } = useWeb3();
   const [isExpanded, setIsExpanded] = useState(false);
   const [isExecuting, setIsExecuting] = useState(false);
+  const [isSubmittingReview, setIsSubmittingReview] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [copiedTx, setCopiedTx] = useState(false);
   const [rejectReason, setRejectReason] = useState('');
   const [showRejectModal, setShowRejectModal] = useState(false);
 
@@ -81,25 +87,69 @@ export const ProposalCard: React.FC<ProposalCardProps> = ({
     return 'text-rose-400 bg-rose-500/10 border-rose-500/30';
   };
 
+  const handleCopyTx = (txHash: string) => {
+    navigator.clipboard?.writeText(txHash);
+    setCopiedTx(true);
+    setTimeout(() => setCopiedTx(false), 1800);
+  };
+
+  const handleApproveClick = async () => {
+    setActionError(null);
+    setIsSubmittingReview(true);
+    try {
+      await onApprove(proposal.id);
+    } catch (err: any) {
+      setActionError(err.message || 'Failed to approve proposal. Please sign in as Operator/Admin.');
+    } finally {
+      setIsSubmittingReview(false);
+    }
+  };
+
+  const handleRejectConfirm = async () => {
+    setActionError(null);
+    setIsSubmittingReview(true);
+    try {
+      await onReject(proposal.id, rejectReason);
+      setShowRejectModal(false);
+    } catch (err: any) {
+      setActionError(err.message || 'Failed to reject proposal. Please sign in as Operator/Admin.');
+    } finally {
+      setIsSubmittingReview(false);
+    }
+  };
+
   const handleExecuteWithWallet = async () => {
+    setActionError(null);
     if (!isConnected) {
-      alert('Please connect your Web3 wallet first to execute on-chain.');
+      setActionError('Please connect your Web3 wallet (MetaMask) in the header first to execute on-chain.');
       return;
     }
 
     setIsExecuting(true);
     try {
-      // 1. Submit on-chain approval and execution to ActionLedger contract
-      const receipt = await approveAndExecuteOnChain(proposal.action_id as `0x${string}`);
-      // 2. Notify API of confirmed execution receipt
+      const valueWei = BigInt(proposal.value_wei || '0');
+      const receipt = await approveAndExecuteOnChain(
+        proposal.action_id as `0x${string}`,
+        valueWei,
+        {
+          operationType: proposal.operation_type,
+          targetAddress: proposal.target_address,
+          valueWei: proposal.value_wei || '0',
+          callData: proposal.call_data || '0x',
+        }
+      );
       await onExecute(proposal.id, receipt.hash, receipt.blockNumber, receipt.gasUsed);
     } catch (err: any) {
       console.error('On-chain execution failed:', err);
-      alert(`On-chain execution failed: ${err.message || err}`);
+      setActionError(err.shortMessage || err.message || 'On-chain execution reverted or was cancelled.');
     } finally {
       setIsExecuting(false);
     }
   };
+
+  const txExplorerUrl = proposal.execution
+    ? getBlockExplorerUrl(chainId, 'tx', proposal.execution.transaction_hash)
+    : null;
 
   return (
     <div className="bg-[#0e1424] border border-slate-800 hover:border-slate-700/80 rounded-2xl p-5 transition-all shadow-sm">
@@ -112,7 +162,6 @@ export const ProposalCard: React.FC<ProposalCardProps> = ({
           <h3 className="font-semibold text-base text-slate-100">{proposal.title}</h3>
         </div>
         <div className="flex items-center space-x-2">
-          {/* Risk score */}
           <span
             className={`px-2 py-0.5 rounded-full text-[11px] font-bold border flex items-center space-x-1 ${getRiskColor(
               proposal.policy_result.risk_score
@@ -170,6 +219,14 @@ export const ProposalCard: React.FC<ProposalCardProps> = ({
         )}
       </div>
 
+      {/* Inline rejection reason when rejected */}
+      {proposal.status === 'REJECTED' && proposal.approval?.rejection_reason && (
+        <div className="mb-4 p-2.5 rounded-xl bg-slate-900/70 border border-slate-700/70 text-xs text-slate-300">
+          <span className="text-rose-400 font-semibold">Rejection Audit Reason: </span>
+          <span>{proposal.approval.rejection_reason}</span>
+        </div>
+      )}
+
       {/* Expandable Technical Details */}
       <div className="mb-4">
         <button
@@ -183,19 +240,19 @@ export const ProposalCard: React.FC<ProposalCardProps> = ({
 
         {isExpanded && (
           <div className="mt-2.5 p-3 rounded-xl bg-slate-950 border border-slate-800 text-xs font-mono space-y-2 text-slate-300">
-            <div className="flex justify-between">
+            <div className="flex justify-between gap-2">
               <span className="text-slate-500">Action ID:</span>
-              <span className="text-slate-300">{proposal.action_id}</span>
+              <span className="text-slate-300 truncate">{proposal.action_id}</span>
             </div>
-            <div className="flex justify-between">
+            <div className="flex justify-between gap-2">
               <span className="text-slate-500">Proposal Hash (keccak256):</span>
               <span className="text-cyan-400">{proposal.proposal_hash.slice(0, 20)}...</span>
             </div>
-            <div className="flex justify-between">
+            <div className="flex justify-between gap-2">
               <span className="text-slate-500">Target Contract:</span>
-              <span className="text-indigo-400">{proposal.target_address}</span>
+              <span className="text-indigo-400 truncate">{proposal.target_address}</span>
             </div>
-            <div className="flex justify-between">
+            <div className="flex justify-between gap-2">
               <span className="text-slate-500">Value (Wei):</span>
               <span className="text-slate-300">{proposal.value_wei}</span>
             </div>
@@ -209,17 +266,28 @@ export const ProposalCard: React.FC<ProposalCardProps> = ({
             {/* Execution receipt if executed */}
             {proposal.execution && (
               <div className="pt-2 border-t border-slate-800 space-y-1 text-emerald-400">
-                <div className="flex justify-between">
+                <div className="flex justify-between items-center">
                   <span>Tx Hash:</span>
-                  <a
-                    href={`https://sepolia.etherscan.io/tx/${proposal.execution.transaction_hash}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="flex items-center space-x-1 underline hover:text-emerald-300"
-                  >
-                    <span>{proposal.execution.transaction_hash.slice(0, 16)}...</span>
-                    <ExternalLink className="w-3 h-3" />
-                  </a>
+                  {txExplorerUrl ? (
+                    <a
+                      href={txExplorerUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="flex items-center space-x-1 underline hover:text-emerald-300"
+                    >
+                      <span>{proposal.execution.transaction_hash.slice(0, 16)}...</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  ) : (
+                    <button
+                      onClick={() => handleCopyTx(proposal.execution.transaction_hash)}
+                      className="flex items-center space-x-1 hover:text-emerald-300"
+                      title="Copy full transaction hash"
+                    >
+                      <span>{proposal.execution.transaction_hash.slice(0, 18)}...</span>
+                      {copiedTx ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                    </button>
+                  )}
                 </div>
                 <div className="flex justify-between text-slate-400 text-[11px]">
                   <span>Block Height: #{proposal.execution.block_number}</span>
@@ -231,6 +299,19 @@ export const ProposalCard: React.FC<ProposalCardProps> = ({
         )}
       </div>
 
+      {/* Action Error Alert */}
+      {actionError && (
+        <div className="mb-3 p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs flex items-center justify-between gap-2">
+          <span>{actionError}</span>
+          <button
+            onClick={() => setActionError(null)}
+            className="text-rose-400 hover:text-white text-[11px] shrink-0"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
       {/* Action Buttons */}
       <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-800/80">
         <div className="text-[11px] text-slate-500 font-mono">
@@ -238,11 +319,12 @@ export const ProposalCard: React.FC<ProposalCardProps> = ({
         </div>
 
         <div className="flex items-center space-x-2">
-          {/* Reject button for pending proposals */}
-          {proposal.status === 'PENDING_APPROVAL' && (
+          {/* Reject button for pending or policy-violated proposals */}
+          {(proposal.status === 'PENDING_APPROVAL' || proposal.status === 'POLICY_VIOLATED') && (
             <button
               onClick={() => setShowRejectModal(true)}
-              className="px-3 py-1.5 rounded-lg text-xs font-medium text-slate-300 bg-slate-800 hover:bg-rose-950/50 hover:text-rose-300 border border-slate-700 hover:border-rose-800/50 transition-colors"
+              disabled={isSubmittingReview || isExecuting}
+              className="px-3 py-1.5 rounded-lg text-xs font-medium text-slate-300 bg-slate-800 hover:bg-rose-950/50 hover:text-rose-300 border border-slate-700 hover:border-rose-800/50 transition-colors disabled:opacity-50"
             >
               Reject
             </button>
@@ -251,10 +333,11 @@ export const ProposalCard: React.FC<ProposalCardProps> = ({
           {/* Approve Off-Chain */}
           {proposal.status === 'PENDING_APPROVAL' && proposal.policy_result.is_allowed && (
             <button
-              onClick={() => onApprove(proposal.id)}
-              className="px-3.5 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition-colors"
+              onClick={handleApproveClick}
+              disabled={isSubmittingReview || isExecuting}
+              className="px-3.5 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition-colors disabled:opacity-50"
             >
-              Approve Only
+              {isSubmittingReview ? 'Approving...' : 'Approve Only'}
             </button>
           )}
 
@@ -263,7 +346,7 @@ export const ProposalCard: React.FC<ProposalCardProps> = ({
             proposal.policy_result.is_allowed && (
               <button
                 onClick={handleExecuteWithWallet}
-                disabled={isExecuting}
+                disabled={isExecuting || isSubmittingReview}
                 className="flex items-center space-x-1.5 px-4 py-1.5 rounded-lg text-xs font-semibold bg-gradient-to-r from-indigo-600 to-cyan-600 hover:from-indigo-500 hover:to-cyan-500 text-white shadow-glow-cyan transition-all disabled:opacity-50"
               >
                 <span>{isExecuting ? 'Submitting to EVM...' : 'Approve & Execute via Wallet'}</span>
@@ -295,13 +378,11 @@ export const ProposalCard: React.FC<ProposalCardProps> = ({
                 Cancel
               </button>
               <button
-                onClick={() => {
-                  onReject(proposal.id, rejectReason);
-                  setShowRejectModal(false);
-                }}
-                className="px-4 py-2 rounded-xl text-xs font-medium bg-rose-600 hover:bg-rose-500 text-white"
+                onClick={handleRejectConfirm}
+                disabled={isSubmittingReview}
+                className="px-4 py-2 rounded-xl text-xs font-medium bg-rose-600 hover:bg-rose-500 text-white disabled:opacity-50"
               >
-                Confirm Rejection
+                {isSubmittingReview ? 'Rejecting...' : 'Confirm Rejection'}
               </button>
             </div>
           </div>
@@ -310,4 +391,3 @@ export const ProposalCard: React.FC<ProposalCardProps> = ({
     </div>
   );
 };
-

@@ -61,11 +61,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   return (
     <aside
-      className={`h-[calc(100vh-4rem)] bg-[#090d16]/95 border-r border-slate-800/80 transition-all duration-300 flex flex-col justify-between select-none ${
-        isCollapsed ? 'w-18' : 'w-64'
+      className={`h-[calc(100vh-4rem)] shrink-0 bg-[#090d16]/95 border-r border-slate-800/80 transition-all duration-300 flex flex-col justify-between select-none ${
+        isCollapsed ? 'w-20' : 'w-64'
       }`}
     >
-      <div className="py-4 px-3 space-y-1">
+      <div className="py-4 px-3 space-y-1 overflow-y-auto">
         {navItems.map((item) => {
           const Icon = item.icon;
           const isActive = currentTab === item.id;
@@ -85,7 +85,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             >
               <div className="flex items-center space-x-3">
                 <Icon
-                  className={`w-4 h-4 ${
+                  className={`w-4 h-4 shrink-0 ${
                     isActive ? 'text-cyan-400' : item.highlight ? 'text-indigo-400' : 'text-slate-400'
                   }`}
                 />
@@ -118,4 +118,3 @@ export const Sidebar: React.FC<SidebarProps> = ({
     </aside>
   );
 };
-

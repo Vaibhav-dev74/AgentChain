@@ -9,7 +9,7 @@ from sqlalchemy import select, desc
 
 from app.db.session import get_db
 from app.models.proposal import ActionProposal, ProposalApproval, ProposalExecution
-from app.models.blockchain import TransactionRecord
+from app.models.blockchain import TransactionRecord, BlockchainEvent, AuditLog
 from app.models.user import User
 from app.schemas.proposal import (
     ProposalPromptRequest,
@@ -22,6 +22,7 @@ from app.schemas.proposal import (
 from app.schemas.policy import PolicyCheckResultSchema
 from app.core.security import get_current_user, require_roles
 from app.services.agent_service import AgentService
+from app.core.config import settings
 
 router = APIRouter(prefix="/proposals", tags=["Proposals"])
 
@@ -148,6 +149,7 @@ def review_proposal(
 ):
     """
     Human-in-the-loop review endpoint. Approves or rejects the proposal.
+    Policy-violated proposals cannot be approved — they may only be rejected.
     """
     proposal = db.execute(
         select(ActionProposal)
@@ -164,6 +166,20 @@ def review_proposal(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Cannot review proposal in status '{proposal.status}'",
+        )
+
+    if proposal.approval is not None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Proposal already has a recorded review decision",
+        )
+
+    if review_in.action == "APPROVE" and (
+        not proposal.policy_is_allowed or proposal.status == "POLICY_VIOLATED"
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Cannot approve a proposal that failed security policy validation",
         )
 
     wallet = review_in.wallet_address or current_user.wallet_address or "0x0000000000000000000000000000000000000000"
@@ -187,6 +203,15 @@ def review_proposal(
         )
 
     db.add(approval)
+    db.add(
+        AuditLog(
+            user_id=current_user.id,
+            action=f"PROPOSAL_{approval.status}",
+            entity_type="ActionProposal",
+            entity_id=proposal.id,
+            details=json.dumps({"wallet": wallet, "reason": approval.rejection_reason}),
+        )
+    )
     db.commit()
     db.refresh(proposal)
     return _format_proposal(proposal)
@@ -196,11 +221,11 @@ def review_proposal(
 def record_proposal_execution(
     proposal_id: str,
     exec_in: ProposalExecutionRecordRequest,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_roles(["ADMIN", "OPERATOR"])),
     db: Session = Depends(get_db),
 ):
     """
-    Records confirmed on-chain execution of an approved action.
+    Records confirmed on-chain execution of a policy-compliant approved action.
     """
     proposal = db.execute(
         select(ActionProposal)
@@ -212,6 +237,35 @@ def record_proposal_execution(
     ).scalar_one_or_none()
     if not proposal:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Proposal not found")
+
+    if not proposal.policy_is_allowed:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Cannot record execution for a policy-violated proposal",
+        )
+
+    if proposal.execution is not None or proposal.status == "EXECUTED":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Execution receipt has already been recorded for this proposal",
+        )
+
+    if proposal.status not in ["PENDING_APPROVAL", "APPROVED", "EXECUTION_FAILED"]:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Cannot execute proposal in status '{proposal.status}'",
+        )
+
+    # Record implicit human approval if direct wallet Approve & Execute happened in one step
+    if proposal.approval is None and exec_in.status == "SUCCESS":
+        wallet = current_user.wallet_address or "0x0000000000000000000000000000000000000000"
+        db.add(
+            ProposalApproval(
+                proposal_id=proposal.id,
+                approved_by_wallet=wallet,
+                status="APPROVED",
+            )
+        )
 
     proposal.status = "EXECUTED" if exec_in.status == "SUCCESS" else "EXECUTION_FAILED"
 
@@ -241,6 +295,34 @@ def record_proposal_execution(
             input_data=proposal.call_data,
         )
         db.add(tx_record)
+
+    # Emit structured event record linked to transaction
+    db.add(
+        BlockchainEvent(
+            event_name="ActionExecuted" if exec_in.status == "SUCCESS" else "ActionExecutionFailed",
+            contract_address=settings.ACTION_LEDGER_ADDRESS,
+            transaction_hash=exec_in.transaction_hash,
+            block_number=exec_in.block_number,
+            log_index=0,
+            parameters=json.dumps(
+                {
+                    "actionId": proposal.action_id,
+                    "operationType": proposal.operation_type,
+                    "target": proposal.target_address,
+                }
+            ),
+        )
+    )
+
+    db.add(
+        AuditLog(
+            user_id=current_user.id,
+            action="PROPOSAL_EXECUTED",
+            entity_type="ActionProposal",
+            entity_id=proposal.id,
+            details=json.dumps({"txHash": exec_in.transaction_hash, "status": exec_in.status}),
+        )
+    )
 
     db.commit()
     db.refresh(proposal)

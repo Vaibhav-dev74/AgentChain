@@ -72,7 +72,8 @@ jobs:
       - name: Install Dependencies
         run: pnpm install
 
-      - name: Build Shared Types & Web Client
+      - name: Build & Test Shared Types & Web Client
         run: |
           pnpm --filter @agentchain/shared-types build
+          pnpm --filter @agentchain/web test
           pnpm --filter @agentchain/web build

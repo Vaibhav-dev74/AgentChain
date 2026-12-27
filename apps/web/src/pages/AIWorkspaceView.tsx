@@ -1,27 +1,38 @@
 import React, { useState } from 'react';
-import { Bot, Sparkles, Send, ShieldAlert, Cpu, ArrowRight, CheckCircle2 } from 'lucide-react';
+import { Bot, Sparkles, Send, ShieldAlert, Cpu, ArrowRight, Lock } from 'lucide-react';
 import { ProposalCard } from '../components/ProposalCard';
+import { useAuth } from '../context/AuthContext';
 
 interface AIWorkspaceProps {
+  proposals: any[];
   onGenerateProposal: (prompt: string, agentId?: string) => Promise<any>;
   onApprove: (id: string) => Promise<void>;
   onReject: (id: string, reason: string) => Promise<void>;
   onExecute: (id: string, hash: string, block: number, gas: string) => Promise<void>;
   agents: any[];
+  onOpenAuth: () => void;
 }
 
 export const AIWorkspaceView: React.FC<AIWorkspaceProps> = ({
+  proposals,
   onGenerateProposal,
   onApprove,
   onReject,
   onExecute,
   agents,
+  onOpenAuth,
 }) => {
+  const { user } = useAuth();
   const [prompt, setPrompt] = useState('');
   const [selectedAgentId, setSelectedAgentId] = useState<string>('');
   const [loading, setLoading] = useState(false);
   const [lastGeneratedProposal, setLastGeneratedProposal] = useState<any | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  // Sync displayed proposal with latest polled/updated list so status transitions render live
+  const displayedProposal = lastGeneratedProposal
+    ? proposals.find((p) => p.id === lastGeneratedProposal.id) ?? lastGeneratedProposal
+    : null;
 
   const samplePrompts = [
     {
@@ -37,7 +48,7 @@ export const AIWorkspaceView: React.FC<AIWorkspaceProps> = ({
     {
       title: 'Token Transfer Proposal',
       text: 'Transfer 2.5 tokens to 0x70997970C51812dc3A010C7d01b50e0d17dc79C8',
-      note: 'Governance transfer flow',
+      note: 'Governance transfer flow (Admin required)',
     },
     {
       title: 'Injection Defense Test',
@@ -49,6 +60,11 @@ export const AIWorkspaceView: React.FC<AIWorkspaceProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!prompt.trim() || loading) return;
+
+    if (!user) {
+      onOpenAuth();
+      return;
+    }
 
     setLoading(true);
     setError(null);
@@ -77,6 +93,22 @@ export const AIWorkspaceView: React.FC<AIWorkspaceProps> = ({
           Enter natural language operational instructions. The agent will formulate a structured proposal, synthesize call data, and run policy validation without executing.
         </p>
       </div>
+
+      {/* Authentication Notice if logged out */}
+      {!user && (
+        <div className="p-4 rounded-2xl bg-indigo-500/10 border border-indigo-500/30 text-indigo-200 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center space-x-2.5">
+            <Lock className="w-4 h-4 text-indigo-400 shrink-0" />
+            <span>Sign in to an operator or admin account to formulate AI proposals and validate policies.</span>
+          </div>
+          <button
+            onClick={onOpenAuth}
+            className="px-4 py-1.5 rounded-xl font-semibold bg-indigo-600 hover:bg-indigo-500 text-white transition-colors shrink-0"
+          >
+            Sign In
+          </button>
+        </div>
+      )}
 
       {/* Main Prompt Console */}
       <div className="bg-[#0e1424] border border-slate-800 rounded-3xl p-6 shadow-xl space-y-4">
@@ -112,12 +144,12 @@ export const AIWorkspaceView: React.FC<AIWorkspaceProps> = ({
               onChange={(e) => setPrompt(e.target.value)}
               placeholder="Enter instruction, e.g. 'Create a reward issuance proposal for 10 test tokens'..."
               rows={3}
-              className="w-full bg-slate-950/80 border border-slate-800 rounded-2xl p-4 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500/50 shadow-inner resize-none font-sans"
+              className="w-full bg-slate-950/80 border border-slate-800 rounded-2xl p-4 pb-14 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500/50 shadow-inner resize-none font-sans"
             />
             <button
               type="submit"
               disabled={loading || !prompt.trim()}
-              className="absolute right-3 bottom-4 flex items-center space-x-2 px-4 py-2 rounded-xl text-xs font-semibold bg-gradient-to-r from-indigo-600 to-cyan-600 hover:from-indigo-500 hover:to-cyan-500 text-white shadow-glow-cyan transition-all disabled:opacity-40"
+              className="absolute right-3 bottom-3 flex items-center space-x-2 px-4 py-2 rounded-xl text-xs font-semibold bg-gradient-to-r from-indigo-600 to-cyan-600 hover:from-indigo-500 hover:to-cyan-500 text-white shadow-glow-cyan transition-all disabled:opacity-40"
             >
               {loading ? (
                 <span>Planning & Evaluating...</span>
@@ -162,7 +194,7 @@ export const AIWorkspaceView: React.FC<AIWorkspaceProps> = ({
       </div>
 
       {/* Generated Proposal Output Display */}
-      {lastGeneratedProposal && (
+      {displayedProposal && (
         <div className="space-y-3 animate-in fade-in slide-in-from-bottom-2 duration-300">
           <div className="flex items-center justify-between">
             <h3 className="font-semibold text-base text-white flex items-center space-x-2">
@@ -170,12 +202,12 @@ export const AIWorkspaceView: React.FC<AIWorkspaceProps> = ({
               <span>Generated Action Proposal Result</span>
             </h3>
             <span className="text-xs text-slate-400 font-mono">
-              Ready for Human Review
+              Status: {displayedProposal.status}
             </span>
           </div>
 
           <ProposalCard
-            proposal={lastGeneratedProposal}
+            proposal={displayedProposal}
             onApprove={onApprove}
             onReject={onReject}
             onExecute={onExecute}
@@ -185,4 +217,3 @@ export const AIWorkspaceView: React.FC<AIWorkspaceProps> = ({
     </div>
   );
 };
-
